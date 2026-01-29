@@ -6,13 +6,56 @@ use anchor_spl::{
 
 use crate::state::{StakeConfig, UserAccount};
 
-// #[derive(Accounts)]
-// pub struct Claim<'info> {
-// //TODO
-// }
+#[derive(Accounts)]
+pub struct Claim<'info> {
+    #[account(mut)]
+    pub user: Signer<'info>,
 
-// impl<'info> Claim<'info> {
-//     pub fn claim(&mut self) -> Result<()> {
-//     //TODO
-//     }
-// }
+    #[account(
+        init,
+        payer = user,
+        associated_token::mint = reward_mint,
+        associated_token::authority = user,
+        associated_token::token_program = token_program
+    )]
+    pub rewards_ata: Account<'info, TokenAccount>,
+
+    #[account(
+        seeds = [b"config", user.key().as_ref()],
+        bump = config.bump
+    )]
+    pub config: Account<'info, StakeConfig>,
+
+    #[account(
+        seeds = [b"user", user.key().as_ref()],
+        bump = user_account.bump
+    )]
+    pub user_account: Account<'info, UserAccount>,
+
+    #[account(
+        seeds = [b"rewards".as_ref(), config.key().as_ref()],
+        bump = config.rewards_bump
+    )]
+    pub reward_mint: Account<'info, Mint>,
+
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+impl<'info> Claim<'info> {
+    pub fn claim(&mut self) -> Result<()> {
+        let seed = self.config.key();
+        let signer_seeds: &[&[&[u8]]] = &[&[b"rewards".as_ref(), seed.as_ref(), &[self.config.rewards_bump]]];
+
+        let cpi_accounts = MintTo {
+            to: self.rewards_ata.to_account_info(),
+            mint: self.reward_mint.to_account_info(),
+            authority: self.config.to_account_info(),
+        };
+
+        let cpi_context = CpiContext::new_with_signer(self.token_program.to_account_info(), cpi_accounts, signer_seeds);
+
+        mint_to(cpi_context, self.user_account.points.into())
+    }
+}
