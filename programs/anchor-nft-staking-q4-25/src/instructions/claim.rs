@@ -21,7 +21,7 @@ pub struct Claim<'info> {
     pub rewards_ata: Account<'info, TokenAccount>,
 
     #[account(
-        seeds = [b"config", user.key().as_ref()],
+        seeds = [b"config".as_ref()],
         bump = config.bump
     )]
     pub config: Account<'info, StakeConfig>,
@@ -45,8 +45,7 @@ pub struct Claim<'info> {
 
 impl<'info> Claim<'info> {
     pub fn claim(&mut self) -> Result<()> {
-        let seed = self.config.key();
-        let signer_seeds: &[&[&[u8]]] = &[&[b"rewards".as_ref(), seed.as_ref(), &[self.config.rewards_bump]]];
+        let signer_seeds: &[&[&[u8]]] = &[&[b"config".as_ref(), &[self.config.bump]]];
 
         let cpi_accounts = MintTo {
             to: self.rewards_ata.to_account_info(),
@@ -56,6 +55,13 @@ impl<'info> Claim<'info> {
 
         let cpi_context = CpiContext::new_with_signer(self.token_program.to_account_info(), cpi_accounts, signer_seeds);
 
-        mint_to(cpi_context, self.user_account.points.into())
+        let mint_amount = self.user_account.points as u64;
+        let mint_decimals = self.reward_mint.decimals as u32;
+
+        mint_to(cpi_context, mint_amount * 10u64.pow(mint_decimals))?;
+
+        self.user_account.points = 0;
+
+        Ok(())
     }
 }
